@@ -15,6 +15,7 @@ library(purrr)
 library(tidyr)
 library(stringr)
 library(ggplot2)
+library(ggpubr)
 ```
 
 ```{r}
@@ -74,6 +75,7 @@ SMR26_hobo_by_logger <- SMR26_hobo_trimmed |>
     Temp_min   = min(Temp_C, na.rm = TRUE),
     Temp_max   = max(Temp_C, na.rm = TRUE),
     Light_mean = mean(Light_lux, na.rm = TRUE),
+    Light_day_mean = mean(Light_lux[Light_lux > 10], na.rm = TRUE), # daytime mean
     Light_max  = max(Light_lux, na.rm = TRUE),
     hours_lit  = sum(Light_lux > 10, na.rm = TRUE) * 15 / 60,
     .groups = "drop"
@@ -97,6 +99,7 @@ SMR26_hobo_daily <- SMR26_hobo_by_logger |>
     Temp_min   = min(Temp_min, na.rm = TRUE),
     Temp_max   = max(Temp_max, na.rm = TRUE),
     Light_mean = mean(Light_mean, na.rm = TRUE),
+    Light_day_mean = mean(Light_day_mean, na.rm = TRUE),
     Light_max  = max(Light_max, na.rm = TRUE),
     hours_lit  = mean(hours_lit, na.rm = TRUE),
     .groups = "drop"
@@ -107,18 +110,32 @@ summary_table <- SMR26_hobo_daily |>
   group_by(Site) |> 
   summarise(
     n = n(),
-    Mean_daily_temp = mean(Temp_mean, na.rm = TRUE),
-    se_Mean_temp = sd(Temp_mean, na.rm = TRUE) / sqrt(n),
-    Mean_max_daily_temp = mean(Temp_max),
-    se_Mean_max_daily_temp = sd(Temp_max, na.rm = TRUE) / sqrt(n),
-    Mean_daily_light = mean(Light_mean, na.rm = TRUE),
-    se_Mean_light = sd(Light_mean, na.rm = TRUE) / sqrt(n),
-    Mean_max_daily_light = mean(Light_max),
-    se_Mean_max_daily_light = sd(Light_max, na.rm = TRUE) / sqrt(n),
+    Mean_daily_temp         = mean(Temp_mean, na.rm = TRUE),
+    sd_Mean_temp            = sd(Temp_mean, na.rm = TRUE),
+    Mean_max_daily_temp     = mean(Temp_max, na.rm = TRUE),
+    sd_Mean_max_daily_temp  = sd(Temp_max, na.rm = TRUE),
+    Mean_daily_light        = mean(Light_mean, na.rm = TRUE),
+    sd_Mean_light           = sd(Light_mean, na.rm = TRUE),
+    Mean_daytime_light      = mean(Light_day_mean, na.rm = TRUE),
+    sd_Mean_daytime_light   = sd(Light_day_mean, na.rm = TRUE),
+    Mean_max_daily_light    = mean(Light_max, na.rm = TRUE),
+    sd_Mean_max_daily_light = sd(Light_max, na.rm = TRUE),
     .groups = "drop"
   )
 
 summary_table
+```
+
+```{r}
+range_abs <- SMR26_hobo_trimmed |> 
+  group_by(Site) |> 
+  summarise(
+    Temp_min_abs  = min(Temp_C, na.rm = TRUE),
+    Temp_max_abs  = max(Temp_C, na.rm = TRUE),
+    Light_max_abs = max(Light_lux, na.rm = TRUE),
+    Light_min_abs = min(Light_lux, na.rm = TRUE),
+    .groups = "drop"
+  )
 ```
 
 ```{r}
@@ -132,26 +149,71 @@ Mean_temp <- ggplot(
   theme_classic()
 Mean_temp
 ```
+
 ```{r}
-Mean_light <- ggplot(
+daytime_light <- ggplot(
   data = SMR26_hobo_daily,
-  aes(x = Date,
-      y = Light_mean,
-      color = Site)) +
-  geom_line(alpha = 0.8,
-            linewidth = 0.8) +
-  theme_classic()
-Mean_light
+  aes(x = Date, y = Light_day_mean, color = Site, fill = Site)) +
+  geom_ribbon(aes(ymin = Light_day_mean, ymax = Light_max),
+              alpha = 0.15, colour = NA) +
+  geom_line(alpha = 0.8, linewidth = 0.8) +
+  scale_color_manual(values = site_cols) +
+  scale_fill_manual(values = site_cols) +
+  scale_x_date(date_breaks = "1 week", date_labels = "%b %d") +
+  labs(x = NULL,
+       y = "Light (Lux)",
+       color = "Site", fill = "Site") +
+  theme_classic(base_size = 12) +
+  theme(axis.text.x  = element_blank(),
+        axis.ticks.x = element_blank(),
+        axis.line.x  = element_blank())
+daytime_light
 ```
 ```{r}
-Max_temp <- ggplot(
+SMR26_hobo_daily <- SMR26_hobo_daily |> 
+  mutate(Site = recode(Site, "VC11-00" = "Coastal", "VC11-01" = "Estuarine", "Hist" = "Restoration site"))
+
+
+site_cols <- c("Coastal"          = "#009999",
+               "Estuarine"        = "#ff3300",
+               "Restoration site" = "#666666")
+
+Mean_temp <- ggplot(
   data = SMR26_hobo_daily,
-  aes(x = Date,
-      y = Temp_max,
-      color = Site)) +
-  geom_line(alpha = 0.8,
-            linewidth = 0.8) +
-  theme_classic()
-Max_temp
+  aes(x = Date, y = Temp_mean, color = Site, fill = Site)) +
+  geom_ribbon(aes(ymin = Temp_min, ymax = Temp_max),
+              alpha = 0.15, colour = NA) +
+  geom_line(alpha = 0.8, linewidth = 0.8) +
+  scale_color_manual(values = site_cols) +
+  scale_fill_manual(values = site_cols) +
+  scale_x_date(date_breaks = "1 week", date_labels = "%b %d") +
+  labs(x = NULL,
+       y = "Temperature (°C)",
+       color = "Site", fill = "Site") +
+  theme_classic(base_size = 12)
+Mean_temp
+```
+```{r}
+temp_light_fig <- ggarrange(
+  daytime_light, Mean_temp,
+  ncol = 1, nrow = 2,
+  labels = c("a", "b"),
+  align = "v",                # aligns the plot panels so the x axes line up
+  common.legend = TRUE,       # one legend for both plots
+  legend = "right",
+  heights = c(1, 1.15)        # extra height for the bottom plot's axis labels
+)
+temp_light_fig
+```
+
+
+```{r}
+write_csv(summary_table, here("output", "SMR26_hobo_summary_table.csv"))
+write_csv(range_abs, here("output", "SMR26_hobo_ranges_table.csv"))
+```
+
+```{r}
+ggsave(here("output", "SMR26_temp_light.png"),
+       temp_light_fig, width = 6, height = 4, dpi = 300)
 ```
 
