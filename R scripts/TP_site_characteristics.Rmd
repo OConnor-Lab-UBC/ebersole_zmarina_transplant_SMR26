@@ -1,0 +1,64 @@
+---
+title: "Untitled"
+author: "Alexi Ebersole"
+date: "2026-11-27"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+```{r}
+tp_site_level <- read_csv(here("raw data", "HOBO", "site_level_data_transplants.csv"))|>
+  mutate(Date = mdy(Date)) |>
+  filter(Year == 2026, !is.na(Salinity_psu_surface)) |>
+  group_by(Site) |>
+  summarise(
+    n_visits   = n(),
+    Sal_mean   = mean(Salinity_psu_surface), Sal_min = min(Salinity_psu_surface), Sal_max = max(Salinity_psu_surface),
+    Temp_spot_min = min(Temperature_surface), Temp_spot_max = max(Temperature_surface),
+    DO_mean    = mean(DO_percent_surface),
+    Turb_mean  = mean(Turbidity_NTU_surface),
+    pH_mean    = mean(ph_surface, na.rm = TRUE),
+    .groups = "drop"
+  )
+```
+```{r}
+tp_quadrat_level <- read_csv(here("raw data", "HOBO", "2026_transplant_site_quadrat_level.csv"),
+                     show_col_types = FALSE)
+
+shoots_quadrat <- tp_quadrat_level |>
+  mutate(date = mdy(date),
+         no_shoots_quadrat    = as.numeric(no_shoots_quadrat),
+         repro_shoots_quadrat = as.numeric(repro_shoots_quadrat)) |>
+  filter(year(date) == 2026,
+         !is.na(no_shoots_quadrat)) |>
+  distinct(date, site, site_type, quadrat, .keep_all = TRUE) |>
+  select(date, site, site_type, quadrat,
+         no_shoots_quadrat, repro_shoots_quadrat)
+
+# Quadrat-level table
+shoots_quadrat
+
+# Mean ± SD shoots per quadrat for each site and date
+shoots_summary <- shoots_quadrat |>
+  group_by(site) |>
+  summarise(
+    n_quadrats  = n(),
+    shoots_mean = mean(no_shoots_quadrat),
+    shoots_sd   = sd(no_shoots_quadrat),
+    shoots_se = (shoots_sd/ sqrt(n_quadrats)),
+    shoots_min  = min(no_shoots_quadrat),
+    shoots_max  = max(no_shoots_quadrat),  
+    mean_m2 = shoots_mean * 16, 
+    sd_m2 = shoots_sd * 16, 
+    se_m2 = shoots_se * 16,
+    .groups = "drop"
+  )
+shoots_summary
+```
+```{r}
+write_csv(shoots_summary, here("output", "SMR26_tp_sites_shoots.csv"))
+write_csv(tp_site_level, here("output", "SMR26_tp_site_level.csv"))
+```
+
