@@ -1,0 +1,169 @@
+---
+title: "Untitled"
+author: "Alexi Ebersole"
+date: "2026-07-20"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(ggsignif)
+library(ggpubr)
+```
+
+```{r}
+tp_morph <- read_csv(here("raw data", "plants_field", "TP_GENOMICS_and_RHIZ_JB_SMR26.csv"))
+head(tp_morph)
+tp_quadrat <- read_csv(here("raw data", "HOBO", "2026_transplant_site_quadrat_level.csv"))
+head(tp_quadrat)
+```
+```{r}
+tp_morph <- tp_morph |> 
+  mutate(length_cm = if_else(long_leaf_broken == "y", NA_real_, length_cm),
+         shift_flag = int_1_cm <= 0.3,
+         new_int_1_cm = if_else(shift_flag, int_2_cm, int_1_cm),
+         new_int_2_cm = if_else(shift_flag, int_3_cm, int_2_cm),
+         new_int_3_cm = if_else(shift_flag, NA_real_, int_3_cm)
+         ) |> 
+  select(-int_1_cm, -int_2_cm, -int_3_cm) |> 
+  rename(
+    int_1_cm = new_int_1_cm,
+    int_2_cm = new_int_2_cm,
+    int_3_cm = new_int_3_cm
+  )
+
+tp_morph <- tp_morph|> 
+  mutate(int_sum = int_1_cm + int_2_cm)
+tp_morph
+```
+```{r}
+shoots_quadrat <- tp_quadrat_level |>
+  mutate(date = mdy(date),
+         no_shoots_quadrat    = as.numeric(no_shoots_quadrat),
+         repro_shoots_quadrat = as.numeric(repro_shoots_quadrat)) |>
+  filter(year(date) == 2026,
+         !is.na(no_shoots_quadrat)) |>
+  distinct(date, site, site_type, quadrat, .keep_all = TRUE) |>
+  select(date, site, site_type, quadrat,
+         no_shoots_quadrat, repro_shoots_quadrat)
+```
+
+```{r}
+p_length  <- t.test(length_cm ~ site, data = tp_morph %>% filter(long_leaf_broken == "n"))$p.value
+p_sheath  <- t.test(sheath_length_cm ~ site, data = tp_morph)$p.value
+p_width   <- t.test(Leaf_width_cm ~ site, data = tp_morph)$p.value
+p_blades  <- t.test(no_blades ~ site, data = tp_morph)$p.value
+p_rhiz_width <- t.test(rhiz_width_cm ~ site, data = tp_morph)$p.value
+p_int_sum <- t.test(int_sum ~ site, data = tp_morph)$p.value
+```
+```{r}
+t.test(length_cm ~ site, data = tp_morph %>% filter(long_leaf_broken == "n"))
+t.test(sheath_length_cm ~ site, data = tp_morph)
+t.test(Leaf_width_cm ~ site, data = tp_morph)
+t.test(no_blades ~ site, data = tp_morph)
+t.test(rhiz_width_cm ~ site, data = tp_morph)
+t.test(int_sum ~ site, data = tp_morph)
+t.test(no_shoots_quadrat ~ site, data = shoots_quadrat)
+```
+
+```{r}
+morph_long <- tp_morph %>%
+  mutate(length_cm = if_else(long_leaf_broken == "y", NA_real_, length_cm)) %>%
+  pivot_longer(cols = c(length_cm, sheath_length_cm, Leaf_width_cm, no_blades, rhiz_width_cm, int_sum),
+               names_to = "trait", values_to = "value") |> 
+   mutate(trait = factor(trait, levels = c("length_cm", "sheath_length_cm", "Leaf_width_cm", "no_blades", "rhiz_width_cm", "int_sum")))
+
+trait_summary <- morph_long %>%
+  filter(!is.na(value)) %>%
+  group_by(trait, site) %>%
+  summarise(
+    n      = n(),
+    mean   = mean(value),
+    sd     = sd(value),
+    se     = sd / sqrt(n),
+    ci_low = mean - qt(0.975, df = n - 1) * se,
+    ci_high = mean + qt(0.975, df = n - 1) * se,
+    min    = min(value),
+    max    = max(value),
+    .groups = "drop"
+  ) %>%
+  mutate(across(where(is.numeric) & !n, ~ round(.x, 2)))
+
+trait_summary
+```
+
+```{r}
+sig_df <- data.frame(
+  trait = factor(c("length_cm", "sheath_length_cm", "Leaf_width_cm", "no_blades", "rhiz_width_cm", "int_sum"),
+                  levels = c("length_cm", "sheath_length_cm", "Leaf_width_cm", "no_blades", "rhiz_width_cm", "int_sum")),
+  p = c(p_length, p_sheath, p_width, p_blades, p_rhiz_width, p_int_sum)
+) %>%
+  mutate(label = case_when(
+    p < 0.001 ~ "***",
+    p < 0.01  ~ "**",
+    p < 0.05  ~ "*",
+    TRUE      ~ "ns"
+  ))
+```
+
+```{r}
+trait_labels <- c(
+  length_cm = "Shoot length (cm)",
+  sheath_length_cm = "Sheath length (cm)",
+  Leaf_width_cm = "Leaf width (cm)",
+  no_blades = "Number of blades",
+  rhiz_width_cm = "Rhizome width (cm)",
+  int_sum = "Rhizome length (cm)"
+)
+
+morph_plot <- ggplot(morph_long, aes(x = site, y = value, fill = site)) +
+  geom_boxplot(na.rm = TRUE) +
+  stat_compare_means(method = "t.test", label = "p.signif") +
+  facet_wrap(~ trait, scales = "free_y", labeller = as_labeller(trait_labels)) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.15))) +
+  theme(legend.position = "none",
+        plot.caption = element_text(hjust = 0.5, size = 9, face = "italic"))+
+  labs(caption = "ns = not significant; * p < 0.05; ** p < 0.01; *** p < 0.001",
+       x = "Source",
+       y = "Trait value",
+       fill = "Source")+
+  scale_fill_manual(
+    values = c(
+      "VC11_00" = "#009999",
+      "VC11_01" = "#ff3300"))+
+  theme_classic()
+morph_plot
+```
+```{r}
+ggsave(
+  "morphplot.png", 
+  plot = morph_plot, 
+  width = 6, height = 4, 
+  units = "in", dpi = 300, 
+  path = "C:/Users/alexi/OneDrive/Documents/SMR26 field data/Plots")
+```
+
+```{r}
+shoot_sheath_plot <- 
+  ggplot(tp_morph, aes(x = sheath_length_cm, y = length_cm))+
+  geom_point(aes(color = site)) +
+  geom_smooth(method = "lm", se = FALSE, color = "grey")+
+  stat_cor(aes(label = paste(..rr.label.., ..p.label.., sep = "~`,`~")),
+           label.x.npc = "left", label.y.npc = "top") +
+  labs(x = "Sheath length (cm)",
+       y = "Shoot length (cm)",
+       color = "Source")+
+  scale_color_manual(values = c(
+      "VC11_00" = "#009999",
+      "VC11_01" = "#ff3300"))+
+  theme_classic()
+shoot_sheath_plot
+```
+```{r}
+ggsave(
+  "shoot_sheath_plot.png", 
+  plot = shoot_sheath_plot, 
+  width = 6, height = 4, 
+  units = "in", dpi = 300, 
+  path = "C:/Users/alexi/OneDrive/Documents/SMR26 field data/Plots")
+```

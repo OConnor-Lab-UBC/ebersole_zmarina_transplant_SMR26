@@ -1,0 +1,250 @@
+---
+title: "TP performance SMR26"
+author: "Alexi Ebersole"
+date: "2026-11-30"
+output: html_document
+---
+
+```{r}
+knitr::opts_chunk$set(echo = TRUE)
+library(dplyr)
+library(ggplot2)
+library(lme4)
+library(lmerTest)
+library(tidyverse)
+library(emmeans)
+library(here)
+library(ggpubr)
+```
+
+```{r}
+tp_growth <- read_csv(here("raw data", "plants_field", "TP_RGR_JB_SMR26.csv"))
+tp_growth <- tp_growth |>
+  mutate(
+    sum_new_growth = rowSums(across(matches("^b[1-7]_new_cm$")), 
+                             na.rm = TRUE),
+    RGR  = sum_new_growth / sheath_length_cm / interval,
+    source = case_match(source,
+                        "VC11_00" ~ "Coastal",
+                        "VC11_01" ~ "Estuarine",
+                        "hist"    ~ "Restoration site",
+                        .default = source),
+    outplant = case_match(outplant,
+                          "VC11_00" ~ "Coastal",
+                          "VC11_01" ~ "Estuarine",
+                          "hist"    ~ "Restoration site",
+                          .default = outplant),
+    source   = factor(source,   levels = c("Coastal", "Estuarine", "Restoration site")),
+    outplant = factor(outplant, levels = c("Coastal", "Estuarine", "Restoration site"))
+  )
+tp_growth
+```
+```{r}
+RGR_model <- lmer(RGR ~ source * outplant + (1 | cluster), data = tp_growth)
+anova(RGR_model)
+plot(RGR_model)
+qqnorm(resid(RGR_model)); qqline(resid(RGR_model))
+shapiro.test(resid(RGR_model))
+```
+```{r}
+emmeans(RGR_model, pairwise ~ outplant, adjust = "tukey")
+emmeans(RGR_model, pairwise ~ source)
+emmeans(RGR_model, pairwise ~ outplant, adjust = "tukey")$contrasts |> confint()
+emmeans(RGR_model, pairwise ~ source)$contrasts |> confint()
+```
+```{r}
+tp_density <- read_csv(here("raw data", "plants_field", "TP_density_SMR26.csv"))
+tp_height <- read_csv(here("raw data", "plants_field", "TP_height_SMR26.csv"))
+```
+```{r}
+tp_height <- tp_height |> 
+  mutate(
+    mean_height_D0 = rowMeans(across(c(height_1_D0, 
+                                       height_2_D0, 
+                                       height_3_D0)), 
+                              na.rm = TRUE),
+    mean_height_D46 = rowMeans(across(c(height_1_D46, 
+                                        height_2_D46, 
+                                        height_3_D46)),
+                               na.rm = TRUE),
+    percent_height_increase_D46 = ((mean_height_D46-mean_height_D0)/mean_height_D0)*100,
+    source = case_match(source,
+                        "VC11_00" ~ "Coastal",
+                        "VC11_01" ~ "Estuarine",
+                        "hist"    ~ "Restoration site",
+                        .default = source),
+    outplant = case_match(outplant,
+                          "VC11_00" ~ "Coastal",
+                          "VC11_01" ~ "Estuarine",
+                          "hist"    ~ "Restoration site",
+                          .default = outplant),
+    source   = factor(source,   levels = c("Coastal", "Estuarine", "Restoration site")),
+    outplant = factor(outplant, levels = c("Coastal", "Estuarine", "Restoration site"))
+  )
+```
+
+```{r}
+height_model <- lm(percent_height_increase_D46 ~ source * outplant, data = tp_height)
+anova(height_model)
+plot(height_model)
+qqnorm(resid(height_model)); qqline(resid(height_model))
+shapiro.test(resid(height_model))
+```
+```{r}
+emmeans(height_model, pairwise ~ outplant, adjust = "tukey")
+emmeans(height_model, pairwise ~ source)
+emmeans(height_model, pairwise ~ outplant, adjust = "tukey")$contrasts |> confint()
+emmeans(height_model, pairwise ~ source)$contrasts |> confint()
+```
+```{r}
+tp_density <- tp_density |> 
+  mutate(source = case_match(source,
+                        "VC11_00" ~ "Coastal",
+                        "VC11_01" ~ "Estuarine",
+                        "hist"    ~ "Restoration site",
+                        .default = source),
+    outplant = case_match(outplant,
+                          "VC11_00" ~ "Coastal",
+                          "VC11_01" ~ "Estuarine",
+                          "hist"    ~ "Restoration site",
+                          .default = outplant),
+    source   = factor(source,   levels = c("Coastal", "Estuarine", "Restoration site")),
+    outplant = factor(outplant, levels = c("Coastal", "Estuarine", "Restoration site"))
+  )
+```
+```{r}
+density_model <- lm(density_D46 ~ source * outplant, data = tp_density)
+anova(density_model)
+plot(density_model)
+qqnorm(resid(density_model)); qqline(resid(density_model))
+shapiro.test(resid(density_model))
+```
+```{r}
+emmeans(density_model, pairwise ~ outplant, adjust = "tukey")
+emmeans(density_model, pairwise ~ source)
+emmeans(density_model, pairwise ~ outplant, adjust = "tukey")$contrasts |> confint()
+emmeans(density_model, pairwise ~ source)$contrasts |> confint()
+```
+```{r Figure making}
+RGR_summary_df <- tp_growth |> 
+  group_by(source, outplant)  |> 
+  summarise(
+    mean_RGR = mean(RGR, na.rm = TRUE),
+    se_RGR = sd(RGR, na.rm = TRUE) / sqrt(n()),
+    .groups = "drop"
+  )
+
+density_summary_df <- tp_density |> 
+  group_by(source, outplant)  |> 
+  summarise(
+    mean_density_D46 = mean(density_D46, na.rm = TRUE),
+    se_density_D46 = sd(density_D46, na.rm = TRUE) / sqrt(n()),
+    .groups = "drop"
+  )
+
+height_summary_df <- tp_height |> 
+  group_by(source, outplant)  |> 
+  summarise(
+    mean_increase_D46 = mean(percent_height_increase_D46, na.rm = TRUE),
+    se_increase_D46 = sd(percent_height_increase_D46, na.rm = TRUE) / sqrt(n()),
+    .groups = "drop"
+  )
+
+
+```
+```{r}
+RGRplot <- ggplot(RGR_summary_df, aes(x = outplant, y = mean_RGR, color = source, group = source)) +
+  geom_line(position = position_dodge(width = 0.1), linewidth = 0.8) +
+  geom_point(position = position_dodge(width = 0.1), size = 3) +
+  geom_errorbar(
+    aes(ymin = mean_RGR - se_RGR, ymax = mean_RGR + se_RGR),
+    width = 0.1,
+    position = position_dodge(width = 0.1)
+  ) +
+  labs(
+    x = NULL,
+    y = expression("Growth rate (cm cm"^-1*" d"^-1*")"),
+    color = "Source"
+  ) +
+  scale_color_manual(
+    values = c(
+      "Coastal" = "#009999",
+      "Estuarine" = "#ff3300"))+
+  theme_classic() +
+  theme(
+    axis.title.x = element_blank(), 
+    axis.text.x = element_blank()) +
+  annotate("text", x = -Inf, y = Inf, hjust = 0, vjust = 1.3, 
+           label ="   Outplant, p < 0.001\n   Source, p = 0.004\n   Source x Outplant, p = 0.94",
+           size = 3, lineheight = 0.9)
+RGRplot
+```
+```{r}
+heightplot <- ggplot(height_summary_df, aes(x = outplant, y = mean_increase_D46, color = source, group = source)) +
+  geom_line(position = position_dodge(width = 0.1), linewidth = 0.8) +
+  geom_point(position = position_dodge(width = 0.1), size = 3) +
+  geom_errorbar(
+    aes(ymin = mean_increase_D46 - se_increase_D46, ymax = mean_increase_D46 + se_increase_D46),
+    width = 0.1,
+    position = position_dodge(width = 0.1)
+  ) +
+  labs(
+    x = NULL,
+    y = expression("Height (% "*Delta*")"),
+    color = "Source"
+  ) +
+  scale_color_manual(
+    values = c(
+      "Coastal" = "#009999",
+      "Estuarine" = "#ff3300"))+
+  theme_classic() +
+  theme(
+    axis.title.x = element_blank(), 
+    axis.text.x = element_blank()) +
+  annotate("text", x = -Inf, y = Inf, hjust = 0, vjust = 1.3, 
+           label ="   Outplant, p = 0.014\n   Source, p = 0.49\n   Source x Outplant, p = 0.35",
+           size = 3, lineheight = 0.9)
+heightplot
+```
+```{r}
+densityplot <- ggplot(density_summary_df, aes(x = outplant, y = mean_density_D46, color = source, group = source)) +
+  geom_line(position = position_dodge(width = 0.1), linewidth = 0.8) +
+  geom_point(position = position_dodge(width = 0.1), size = 3) +
+  geom_errorbar(
+    aes(ymin = mean_density_D46 - se_density_D46, ymax = mean_density_D46 + se_density_D46),
+    width = 0.1,
+    position = position_dodge(width = 0.1)
+  ) +
+  labs(
+    x = NULL,
+    y = expression("Density (No. shoots)"),
+    color = "Source"
+  ) +
+  scale_color_manual(
+    values = c(
+      "Coastal" = "#009999",
+      "Estuarine" = "#ff3300"))+
+  theme_classic()+
+  annotate("text", x = -Inf, y = Inf, hjust = 0, vjust = 1.3, 
+           label ="                                       Outplant, p = 0.07\n                                       Source, p = 0.08\n                                       Source x Outplant, p = 0.33",
+           size = 3, lineheight = 0.9)
+densityplot
+```
+```{r}
+TP_performance <- ggarrange(RGRplot, heightplot, densityplot,
+          ncol = 1, nrow = 3,
+          align = "v",
+          labels = c("a.", "b.", "c."),
+          label.x = 0.98,
+          label.y = 0.98,
+          hjust = 1, 
+          vjust = 1,
+          common.legend = TRUE,
+          legend = "bottom")
+TP_performance
+```
+```{r}
+ggsave(here("output", "SMR26_tp_performance.png"),
+       TP_performance, width = 5, height = 7, dpi = 300)
+```
+

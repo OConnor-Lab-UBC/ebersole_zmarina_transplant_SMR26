@@ -40,9 +40,10 @@ tp_growth <- tp_growth |>
 tp_growth
 ```
 ```{r}
-RGR_model <- lm(RGR ~ source * outplant, data = tp_growth)
+RGR_model <- lmer(RGR ~ source * outplant + (1 | cluster), data = tp_growth)
 anova(RGR_model)
 plot(RGR_model)
+qqnorm(resid(RGR_model)); qqline(resid(RGR_model))
 shapiro.test(resid(RGR_model))
 ```
 
