@@ -45,6 +45,8 @@ anova(RGR_model)
 plot(RGR_model)
 qqnorm(resid(RGR_model)); qqline(resid(RGR_model))
 shapiro.test(resid(RGR_model))
+summary(RGR_model)
+lmerTest::ranova(RGR_model)
 ```
 ```{r}
 emmeans(RGR_model, pairwise ~ outplant, adjust = "tukey")

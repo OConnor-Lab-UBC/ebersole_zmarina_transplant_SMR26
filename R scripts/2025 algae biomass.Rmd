@@ -268,6 +268,9 @@ algae <- ggplot(
 algae
 ```
 ```{r}
+quadrat_biom2025 <- quadrat_biom2025 |>
+  mutate(Latitude = as.numeric(Latitude))
+
 long_quadrat_biom <- quadrat_biom2025 |> 
   pivot_longer(cols = c(algae, ruppia, eelgrass, fucus), 
                names_to = "Sample_type", 
@@ -297,6 +300,22 @@ eel_alg_biom <-
 eel_alg_biom
 ```
 ```{r}
+eel_alg_biom_Lat <- long_quadrat_biom |>
+  filter(Sample_type %in% c("eelgrass", "algae")) |>
+  ggplot(aes(x = Latitude, y = Biomass, fill = Sample_type,
+             group = interaction(Latitude, Sample_type))) +
+  geom_boxplot(orientation = "x", width = 0.03,
+               position = position_dodge(width = 0.04)) +
+  geom_point(aes(group = interaction(Latitude, Sample_type)),
+             position = position_dodge(width = 0.04), size = 0.8, alpha = 0.5) +
+  scale_y_continuous(trans = "log1p", breaks = c(0, 1, 5, 10, 50, 100)) +
+  scale_fill_manual(name = NULL, values = c(eelgrass = "green4", algae = "wheat3")) +
+  labs(x = "Latitude (°N)", y = "Biomass (dry g/0.0625 m²; log(x + 1) scale)") +
+  theme_classic()
+eel_alg_biom_Lat
+```
+
+```{r}
 biom_ratio_combined <-
   ggarrange(
     eel_alg_biom,
@@ -310,15 +329,18 @@ biom_ratio_combined
 ```
 
 ```{r}
-biom_scatter <-
-  ggplot(
-    quadrat_biom2025,
-    aes(x = algae, y = eelgrass)) +
-  geom_point()+
-  geom_smooth(method = "lm")+
-  stat_cor(label.x.npc = "left", label.y.npc = 0.8) + 
+ggplot(quadrat_biom2025, aes(x = algae, y = eelgrass)) +
+  geom_point(aes(colour = site), alpha = 0.7, show.legend = FALSE) +
+  geom_smooth(method = "lm", formula = y ~ poly(x, 2), colour = "black", se = FALSE) +
+  scale_x_continuous(trans = "log1p", breaks = c(0, 5, 10, 25, 50, 100)) +
+  scale_y_continuous(trans = "log1p", breaks = c(0, 1, 2, 5, 10, 20, 30)) +
+  labs(
+    x = expression("Algal biomass (dry g per 0.0625 m"^2*"; log(x + 1) scale)"),
+    y = expression("Eelgrass biomass (dry g per 0.0625 m"^2*"; log(x + 1) scale)"))+
   theme_classic()
-biom_scatter
+```
+```{r}
+
 ```
 
 ```{r}

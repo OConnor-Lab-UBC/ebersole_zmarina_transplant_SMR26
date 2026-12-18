@@ -30,7 +30,7 @@ read_hobo <- function(path) {
   fname <- basename(path)
   df |> 
     rename(
-      index = `#`,
+      index = '#',
       datetime_raw = `Date-Time (EDT)`,
       Temp_C = starts_with("Temperature"),
       Light_lux = starts_with("Light")
@@ -164,9 +164,9 @@ daytime_light <- ggplot(
        y = "Light (Lux)",
        color = "Site", fill = "Site") +
   theme_classic(base_size = 12) +
-  theme(axis.text.x  = element_blank(),
-        axis.ticks.x = element_blank(),
-        axis.line.x  = element_blank())
+  theme(
+    axis.title.x = element_blank(), 
+    axis.text.x = element_blank())
 daytime_light
 ```
 ```{r}
@@ -197,12 +197,14 @@ Mean_temp
 temp_light_fig <- ggarrange(
   daytime_light, Mean_temp,
   ncol = 1, nrow = 2,
-  labels = c("a", "b"),
-  align = "v",                # aligns the plot panels so the x axes line up
-  common.legend = TRUE,       # one legend for both plots
-  legend = "right",
-  heights = c(1, 1.15)        # extra height for the bottom plot's axis labels
-)
+  align = "v",
+  labels = c("a.", "b.", "c."),
+  label.x = 0.98,
+  label.y = 0.98,
+  hjust = 1, 
+  vjust = 1,
+  common.legend = TRUE,
+  legend = "bottom")
 temp_light_fig
 ```
 
