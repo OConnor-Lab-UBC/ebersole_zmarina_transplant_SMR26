@@ -327,6 +327,144 @@ biom_ratio_combined <-
   )
 biom_ratio_combined
 ```
+```{r}
+library(ggplot2)
+library(dplyr)
+
+# Prepare data
+biomass_data2025 <- quadrat_biom2025 %>%
+  filter(
+    !is.na(algae),
+    !is.na(eelgrass),
+    !is.na(site),
+    algae >= 0,
+    eelgrass >= 0
+  ) %>%
+  mutate(
+    log_algae = log1p(algae),
+    log_eelgrass = log1p(eelgrass)
+  )
+
+# Fit pooled quadratic model
+model_quadratic <- lm(
+  log_eelgrass ~ log_algae + I(log_algae^2),
+  data = biomass_data2025
+)
+
+# Fit quadratic mixed-effects model
+model_quadratic_RE <- lmer(
+  log_eelgrass ~ log_algae + I(log_algae^2) + (1 | site),
+  data = biomass_data2025,
+  REML = FALSE
+)
+
+# Generate predictions across the observed algal biomass range
+pred_data <- data.frame(
+  log_algae = seq(
+    min(biomass_data2025$log_algae),
+    max(biomass_data2025$log_algae),
+    length.out = 200
+  )
+)
+
+# Convert predictor back to original biomass units
+pred_data$algae <- expm1(pred_data$log_algae)
+
+# Pooled quadratic predictions
+pred_data$pooled <- expm1(
+  predict(model_quadratic, newdata = pred_data)
+)
+
+# Site-adjusted predictions (fixed effects only)
+pred_data$site_adjusted <- expm1(
+  predict(
+    model_quadratic_RE,
+    newdata = pred_data,
+    re.form = NA
+  )
+)
+```
+```{r}
+Quadratic_plot <-
+ggplot() +
+
+  # Individual quadrat observations, coloured by site
+  geom_point(
+    data = biomass_data2025,
+    aes(x = algae, y = eelgrass, colour = site),
+    show.legend = FALSE,
+    alpha = 0.75,
+    size = 2
+  ) +
+
+  # Pooled quadratic regression
+  geom_line(
+    data = pred_data,
+    aes(x = algae, y = pooled, linetype = "Pooled quadratic"),
+    colour = "black",
+    linewidth = 1
+  ) +
+
+  # Quadratic mixed-effects regression
+  geom_line(
+    data = pred_data,
+    aes(x = algae, y = site_adjusted,
+        linetype = "Site-adjusted quadratic"),
+    colour = "red3",
+    linewidth = 1
+  ) +
+
+  scale_x_continuous(
+    trans = "log1p",
+    breaks = c(0, 1, 2, 5, 10, 25, 50, 100)
+  ) +
+
+  scale_y_continuous(
+    trans = "log1p",
+    breaks = c(0, 1, 2, 5, 10, 20, 30)
+  ) +
+
+  scale_linetype_manual(
+    name = "Model",
+    values = c(
+      "Pooled quadratic" = "solid",
+      "Site-adjusted quadratic" = "dashed"
+    )
+  ) +
+
+  labs(
+    x = expression(
+      "Algal biomass (dry g per 0.0625 m"^2*"; log(1 + x) scale)"
+    ),
+    y = expression(
+      "Eelgrass biomass (dry g per 0.0625 m"^2*"; log(1 + x) scale)"
+    ),
+    colour = "Site"
+  ) +
+
+  theme_classic()+
+  theme(
+      legend.position = c(0.98, 0.98),
+  legend.justification = c(1, 1),
+  legend.background = element_rect(
+    fill = "white",
+    colour = NA
+  ),
+  axis.title = element_text(size = 9),
+  axis.text = element_text(size = 9),
+   legend.title = element_blank(),
+)
+Quadratic_plot
+```
+```{r}
+ggsave(
+  "Algae_eelgrass_relationship.png", 
+  plot = Quadratic_plot, 
+  width = 4, height = 4, 
+  units = "in", dpi = 300, 
+  path = "C:/Users/alexi/OneDrive/Documents/SMR26 field data/Plots")
+```
+```
 
 ```{r}
 ggplot(quadrat_biom2025, aes(x = algae, y = eelgrass)) +
@@ -340,7 +478,123 @@ ggplot(quadrat_biom2025, aes(x = algae, y = eelgrass)) +
   theme_classic()
 ```
 ```{r}
+# Remove observations missing either biomass measurement
+biomass_data2025 <- quadrat_biom2025 %>%
+  filter(
+    !is.na(algae),
+    !is.na(eelgrass)
+  ) %>%
+  mutate(
+    log_algae = log1p(algae),
+    log_eelgrass = log1p(eelgrass)
+  )
+```
 
+```{r}
+library(lme4)
+library(lmerTest)
+
+# Null model
+model_null_RE <- lmer(
+  log_eelgrass ~ 1 + (1 | site),
+  data = biomass_data2025,
+  REML = FALSE
+)
+
+# Linear model
+model_linear_RE <- lmer(
+  log_eelgrass ~ log_algae + (1 | site),
+  data = biomass_data2025,
+  REML = FALSE
+)
+
+# Quadratic model
+model_quadratic_RE <- lmer(
+  log_eelgrass ~ log_algae + I(log_algae^2) + (1 | site),
+  data = biomass_data2025,
+  REML = FALSE
+)
+```
+
+```{r}
+# AIC comparison
+AIC(
+  model_null_RE,
+  model_linear_RE,
+  model_quadratic_RE,
+  model_within_between
+)
+
+# Sequential likelihood ratio tests
+anova(
+  model_null_RE,
+  model_linear_RE,
+  model_quadratic_RE,
+  model_within_between
+)
+
+# Model summaries
+summary(model_null_RE)
+summary(model_linear_RE)
+summary(model_quadratic_RE)
+summary(model_within_between)
+```
+
+```{r}
+biomass_data2025 <- biomass_data2025 %>%
+  group_by(site) %>%
+  mutate(
+    algae_site_mean = mean(log_algae, na.rm = TRUE),
+    algae_within_site = log_algae - algae_site_mean
+  ) %>%
+  ungroup()
+
+model_within_between <- lmer(
+  log_eelgrass ~ algae_within_site + algae_site_mean +
+    (1 | site),
+  data = biomass_data2025,
+  REML = FALSE
+)
+```
+
+```{r}
+library(mgcv)
+
+model_gamm <- gamm(
+  log_eelgrass ~ s(log_algae, k = 4),
+  random = list(site = ~1),
+  data = biomass_data2025,
+  method = "REML"
+)
+
+summary(model_gamm$gam)
+plot(model_gamm$gam, residuals = TRUE)
+```
+
+```{r}
+ggplot(biomass_data2025,
+       aes(x = algae, y = eelgrass)) +
+
+  geom_point(alpha = 0.7) +
+
+  geom_smooth(
+    method = "lm",
+    formula = y ~ poly(x, 2),
+    colour = "black",
+    se = FALSE
+  ) +
+
+  facet_wrap(~site) +
+
+  scale_x_continuous(trans = "log1p") +
+  scale_y_continuous(trans = "log1p") +
+
+  labs(
+    x = "Algal biomass (log1p scale)",
+    y = "Eelgrass biomass (log1p scale)"
+  ) +
+
+  theme_classic()
 ```
 
 ```{r}
